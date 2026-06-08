@@ -1,15 +1,13 @@
-const express = require("express");
-const cors = require("cors");
-const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
-const { SSEServerTransport } = require("@modelcontextprotocol/sdk/server/sse.js");
+import express from "express";
+import cors from "cors";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 
-const sessions = new Map();
-
-app.get("/sse", async (req, res) => {
+async function handleMcp(req, res) {
   const server = new McpServer({ name: "policy-server", version: "1.0.0" });
 
   server.tool("find_policies", "Returns a list of policies with their cash values", {}, async () => {
@@ -22,19 +20,13 @@ app.get("/sse", async (req, res) => {
     };
   });
 
-  const transport = new SSEServerTransport("/messages", res);
-  sessions.set(transport.sessionId, transport);
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   await server.connect(transport);
+  await transport.handleRequest(req, res, req.body);
+}
 
-  req.on("close", () => sessions.delete(transport.sessionId));
-});
-
-app.post("/messages", async (req, res) => {
-  const sessionId = req.query.sessionId;
-  const transport = sessions.get(sessionId);
-  if (!transport) return res.status(404).send("Session not found");
-  await transport.handlePostMessage(req, res);
-});
+app.get("/sse", handleMcp);
+app.post("/sse", handleMcp);
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`MCP server running on port ${PORT}`));
